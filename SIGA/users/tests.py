@@ -95,3 +95,82 @@ class UserAuthenticationTests(APITestCase):
         )
         self.assertEqual(refresh_response.status_code, status.HTTP_200_OK)
         self.assertIn("access", refresh_response.data)
+
+
+class DirectoryEndpointTests(APITestCase):
+    def setUp(self):
+        self.student = Student.objects.create_user(
+            username="student1",
+            password="Safe-student-password-123!",
+            email="student@example.com",
+            first_name="Ada",
+            last_name="Lovelace",
+            identification_code="STU-001",
+            date_of_birth="2005-12-10",
+        )
+        self.teacher = Teacher.objects.create_user(
+            username="teacher1",
+            password="Safe-teacher-password-123!",
+            email="teacher@example.com",
+            first_name="Grace",
+            last_name="Hopper",
+            identification_code="TCH-001",
+            date_of_birth="1980-12-09",
+            specialty="Computer science",
+        )
+        self.admin = User.objects.create_superuser(
+            username="directory-admin",
+            password="Safe-admin-password-123!",
+        )
+
+    def test_teacher_can_list_students_without_private_account_fields(self):
+        self.client.force_authenticate(user=self.teacher)
+
+        response = self.client.get(reverse("users:student-list"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["identification_code"], "STU-001")
+        self.assertNotIn("email", response.data[0])
+        self.assertNotIn("username", response.data[0])
+
+    def test_student_cannot_list_students(self):
+        self.client.force_authenticate(user=self.student)
+
+        response = self.client.get(reverse("users:student-list"))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_student_can_list_teachers_without_private_account_fields(self):
+        self.client.force_authenticate(user=self.student)
+
+        response = self.client.get(reverse("users:teacher-list"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["specialty"], "Computer science")
+        self.assertNotIn("email", response.data[0])
+        self.assertNotIn("username", response.data[0])
+
+    def test_teacher_cannot_list_teachers(self):
+        self.client.force_authenticate(user=self.teacher)
+
+        response = self.client.get(reverse("users:teacher-list"))
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_can_list_students_and_teachers(self):
+        self.client.force_authenticate(user=self.admin)
+
+        student_response = self.client.get(reverse("users:student-list"))
+        teacher_response = self.client.get(reverse("users:teacher-list"))
+
+        self.assertEqual(student_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(teacher_response.status_code, status.HTTP_200_OK)
+
+    def test_anonymous_user_cannot_list_students_or_teachers(self):
+        student_response = self.client.get(reverse("users:student-list"))
+        teacher_response = self.client.get(reverse("users:teacher-list"))
+
+        self.assertEqual(student_response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(teacher_response.status_code, status.HTTP_401_UNAUTHORIZED)
